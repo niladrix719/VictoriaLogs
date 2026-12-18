@@ -51,7 +51,7 @@ func (fep *filterExactPrefix) matchRowByField(fields []Field, fieldName string) 
 }
 
 func (fep *filterExactPrefix) applyToBlockResultByField(br *blockResult, bm *bitmap, fieldName string) {
-	applyToBlockResultGeneric(br, bm, fieldName, fep.prefix, matchExactPrefix)
+	applyToBlockResultBySubstring(br, bm, fieldName, fep.prefix, matchExactPrefix)
 }
 
 func (fep *filterExactPrefix) applyToBlockSearchByField(bs *blockSearch, bm *bitmap, fieldName string) {

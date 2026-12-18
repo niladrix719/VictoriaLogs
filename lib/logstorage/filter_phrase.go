@@ -60,7 +60,38 @@ func (fp *filterPhrase) matchRowByField(fields []Field, fieldName string) bool {
 }
 
 func (fp *filterPhrase) applyToBlockResultByField(br *blockResult, bm *bitmap, fieldName string) {
-	applyToBlockResultGeneric(br, bm, fieldName, fp.phrase, matchPhrase)
+	applyToBlockResultByPhrase(br, bm, fieldName, fp.phrase, matchPhrase)
+}
+
+// applyToBlockResultByPhrase applies phrase filter with the given matchFunc to the fieldName column in br.
+//
+// It skips numeric columns, which cannot match the phrase, without converting their values to strings.
+func applyToBlockResultByPhrase(br *blockResult, bm *bitmap, fieldName, phrase string, matchFunc func(v, phrase string) bool) {
+	c := br.getColumnByName(fieldName)
+	if !c.isConst && !c.isTime {
+		switch c.valueType {
+		case valueTypeUint8, valueTypeUint16, valueTypeUint32, valueTypeUint64:
+			n, ok := tryParseUint64(phrase)
+			if !ok || n > c.maxValue {
+				// Fast path - uint values can match only numeric phrases up to the max value in the block.
+				bm.resetBits()
+				return
+			}
+		case valueTypeInt64:
+			if _, ok := tryParseInt64(phrase); !ok {
+				// Fast path - int64 values can match only numeric phrases.
+				bm.resetBits()
+				return
+			}
+		case valueTypeFloat64, valueTypeIPv4, valueTypeTimestampISO8601:
+			if phrase == "" {
+				// Fast path - these values are never empty, so they cannot match an empty phrase.
+				bm.resetBits()
+				return
+			}
+		}
+	}
+	applyToBlockResultGeneric(br, bm, fieldName, phrase, matchFunc)
 }
 
 func (fp *filterPhrase) applyToBlockSearchByField(bs *blockSearch, bm *bitmap, fieldName string) {
@@ -338,6 +369,9 @@ func toTimestampISO8601String(bs *blockSearch, bb *bytesutil.ByteBuffer, v strin
 	return bytesutil.ToUnsafeString(bb.B)
 }
 
+// applyToBlockResultGeneric applies matchFunc to the string representation of the fieldName column values in br.
+//
+// Callers must skip columns, which cannot match the phrase, by themselves, since the phrase meaning depends on the filter.
 func applyToBlockResultGeneric(br *blockResult, bm *bitmap, fieldName, phrase string, matchFunc func(v, phrase string) bool) {
 	c := br.getColumnByName(fieldName)
 	if c.isConst {
@@ -370,46 +404,7 @@ func applyToBlockResultGeneric(br *blockResult, bm *bitmap, fieldName, phrase st
 			return bb.B[n] == 1
 		})
 		bbPool.Put(bb)
-	case valueTypeUint8:
-		n, ok := tryParseUint64(phrase)
-		if !ok || n >= (1<<8) {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeUint16:
-		n, ok := tryParseUint64(phrase)
-		if !ok || n >= (1<<16) {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeUint32:
-		n, ok := tryParseUint64(phrase)
-		if !ok || n >= (1<<32) {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeUint64:
-		_, ok := tryParseUint64(phrase)
-		if !ok {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeInt64:
-		_, ok := tryParseInt64(phrase)
-		if !ok {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeFloat64:
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeIPv4:
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeTimestampISO8601:
+	case valueTypeUint8, valueTypeUint16, valueTypeUint32, valueTypeUint64, valueTypeInt64, valueTypeFloat64, valueTypeIPv4, valueTypeTimestampISO8601:
 		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
 	default:
 		logger.Panicf("FATAL: unknown valueType=%d", c.valueType)

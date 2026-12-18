@@ -24,6 +24,7 @@ according to the following docs:
 ## tip
 
 * BUGFIX: [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui): fix downloading logs from a tab that was opened before a VictoriaLogs upgrade. Previously the download could fail with `error loading dynamically imported module` until the page was reloaded. See [#1893](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1893).
+* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): properly apply `field:*`, regexp, prefix, substring, sequence and string range filters to fields stored as integers in [conditional stats](https://docs.victoriametrics.com/victorialogs/logsql/#stats-with-additional-filters) (`stats ... if (...)`) and other pipes, which apply filters to the selected logs. Previously such filters didn't match logs where the field was stored as an integer, so the results could be lower than expected. For example, `* | stats count() if (code:*)` returned `0` instead of the number of logs with the `code` field. See [#1985](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1985).
 
 ## [v1.55.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.55.0)
 

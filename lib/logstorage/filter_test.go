@@ -114,7 +114,27 @@ func testFilterMatchForColumns(t *testing.T, columns []column, f filter, neededC
 func testFilterMatchForStorage(t *testing.T, s *Storage, tenantID TenantID, f filter, neededColumnName string, expectedValues []string, expectedTimestamps []int64) {
 	t.Helper()
 
-	sso := newTestStorageSearchOptions([]TenantID{tenantID}, f, []string{neededColumnName, "_time"})
+	// Verify the filter applied at storage level (applyToBlockSearch).
+	testFilterMatchForStorageInternal(t, s, tenantID, f, f, neededColumnName, expectedValues, expectedTimestamps)
+
+	// Verify the filter applied to already selected rows (applyToBlockResult), e.g. inside `stats ... if (...)`.
+	// Skip value_type(), since missing fields are reported as `const` columns in blockResult.
+	if fg, ok := f.(*filterGeneric); ok {
+		if _, ok := fg.f.(*filterValueType); ok {
+			return
+		}
+	}
+	testFilterMatchForStorageInternal(t, s, tenantID, &filterNoop{}, f, neededColumnName, expectedValues, expectedTimestamps)
+}
+
+func testFilterMatchForStorageInternal(t *testing.T, s *Storage, tenantID TenantID, fSearch, fResult filter, neededColumnName string, expectedValues []string, expectedTimestamps []int64) {
+	t.Helper()
+
+	sso := newTestStorageSearchOptions([]TenantID{tenantID}, fSearch, []string{neededColumnName, "_time"})
+	if fResult != fSearch {
+		// Load the columns needed by fResult, since it is applied to the selected rows.
+		fResult.updateNeededFields(sso.fieldsFilter)
+	}
 	qs := &QueryStats{}
 
 	type result struct {
@@ -128,20 +148,27 @@ func testFilterMatchForStorage(t *testing.T, s *Storage, tenantID TenantID, f fi
 	s.searchParallel(workersCount, sso, qs, nil, func(_ uint, br *blockResult) {
 		// Verify columns
 		cs := br.getColumns()
-		if len(cs) != 2 {
+		if fResult == fSearch && len(cs) != 2 {
 			t.Fatalf("unexpected number of columns in blockResult; got %d; want 2", len(cs))
 		}
 		mc := getMatchingColumns(br, []string{neededColumnName})
 		values := mc.cs[0].getValues(br)
 		timestamps := br.getTimestamps()
+
+		bm := getBitmap(br.rowsLen)
+		bm.setBits()
+		if fResult != fSearch {
+			fResult.applyToBlockResult(br, bm)
+		}
 		resultsMu.Lock()
-		for i, v := range values {
+		bm.forEachSetBitReadonly(func(i int) {
 			results = append(results, result{
-				value:     strings.Clone(v),
+				value:     strings.Clone(values[i]),
 				timestamp: timestamps[i],
 			})
-		}
+		})
 		resultsMu.Unlock()
+		putBitmap(bm)
 	})
 
 	sort.Slice(results, func(i, j int) bool {

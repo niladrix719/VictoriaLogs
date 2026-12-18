@@ -58,7 +58,7 @@ func (fp *filterPrefix) matchRowByField(fields []Field, fieldName string) bool {
 }
 
 func (fp *filterPrefix) applyToBlockResultByField(bs *blockResult, bm *bitmap, fieldName string) {
-	applyToBlockResultGeneric(bs, bm, fieldName, fp.prefix, matchPrefix)
+	applyToBlockResultBySubstring(bs, bm, fieldName, fp.prefix, matchPrefix)
 }
 
 func (fp *filterPrefix) applyToBlockSearchByField(bs *blockSearch, bm *bitmap, fieldName string) {

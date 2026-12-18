@@ -86,7 +86,7 @@ func (fp *filterAnyCasePhrase) matchRowByField(fields []Field, fieldName string)
 
 func (fp *filterAnyCasePhrase) applyToBlockResultByField(br *blockResult, bm *bitmap, fieldName string) {
 	phraseLowercase := fp.getPhraseLowercase()
-	applyToBlockResultGeneric(br, bm, fieldName, phraseLowercase, matchAnyCasePhrase)
+	applyToBlockResultByPhrase(br, bm, fieldName, phraseLowercase, matchAnyCasePhrase)
 }
 
 func (fp *filterAnyCasePhrase) applyToBlockSearchByField(bs *blockSearch, bm *bitmap, fieldName string) {

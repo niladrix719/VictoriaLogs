@@ -52,7 +52,50 @@ func (fs *filterSubstring) matchRowByField(fields []Field, fieldName string) boo
 }
 
 func (fs *filterSubstring) applyToBlockResultByField(br *blockResult, bm *bitmap, fieldName string) {
-	applyToBlockResultGeneric(br, bm, fieldName, fs.substring, matchSubstring)
+	applyToBlockResultBySubstring(br, bm, fieldName, fs.substring, matchSubstring)
+}
+
+// applyToBlockResultBySubstring applies the filter with the given matchFunc to the fieldName column in br.
+//
+// It is used by filters, which match values containing the given substring, such as substring, prefix and exact prefix filters.
+// An empty substring matches all the non-empty values.
+//
+// It skips numeric columns, which cannot match the substring, without converting their values to strings.
+func applyToBlockResultBySubstring(br *blockResult, bm *bitmap, fieldName, substring string, matchFunc func(v, substring string) bool) {
+	c := br.getColumnByName(fieldName)
+	if !c.isConst && !c.isTime {
+		switch c.valueType {
+		case valueTypeUint8, valueTypeUint16, valueTypeUint32, valueTypeUint64:
+			if substring == "" {
+				// Fast path - all the uint values match an empty substring.
+				return
+			}
+			n, ok := tryParseUint64(substring)
+			if !ok || n > c.maxValue {
+				// Fast path - uint values cannot contain non-numeric substring or a number bigger than the max value in the block.
+				bm.resetBits()
+				return
+			}
+		case valueTypeInt64:
+			if substring == "" {
+				// Fast path - all the int64 values match an empty substring.
+				return
+			}
+			if substring != "-" {
+				if _, ok := tryParseInt64(substring); !ok {
+					// Fast path - int64 values cannot contain non-numeric substring.
+					bm.resetBits()
+					return
+				}
+			}
+		case valueTypeFloat64, valueTypeIPv4, valueTypeTimestampISO8601:
+			if substring == "" {
+				// Fast path - these values are never empty, so they all match an empty substring.
+				return
+			}
+		}
+	}
+	applyToBlockResultGeneric(br, bm, fieldName, substring, matchFunc)
 }
 
 func (fs *filterSubstring) applyToBlockSearchByField(bs *blockSearch, bm *bitmap, fieldName string) {

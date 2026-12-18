@@ -90,7 +90,7 @@ func (fp *filterAnyCasePrefix) matchRowByField(fields []Field, fieldName string)
 
 func (fp *filterAnyCasePrefix) applyToBlockResultByField(br *blockResult, bm *bitmap, fieldName string) {
 	prefixLowercase := fp.getPrefixLowercase()
-	applyToBlockResultGeneric(br, bm, fieldName, prefixLowercase, matchAnyCasePrefix)
+	applyToBlockResultBySubstring(br, bm, fieldName, prefixLowercase, matchAnyCasePrefix)
 }
 
 func (fp *filterAnyCasePrefix) applyToBlockSearchByField(bs *blockSearch, bm *bitmap, fieldName string) {
